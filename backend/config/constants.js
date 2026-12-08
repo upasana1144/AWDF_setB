@@ -1,0 +1,102 @@
+const ALLOWED_TIME_SLOTS = [
+  '09:00',
+  '09:30',
+  '10:00',
+  '10:30',
+  '11:00',
+  '11:30',
+  '12:00',
+  '12:30',
+];
+
+const ALLOWED_VISIT_TYPES = ['in-person', 'video'];
+
+const ALLOWED_STATUSES = [
+  'booked',
+  'checked-in',
+  'in-consultation',
+  'completed',
+  'cancelled',
+];
+
+const ACTIVE_STATUSES = [
+  'booked',
+  'checked-in',
+  'in-consultation',
+  'completed',
+];
+
+const NEXT_STATUS_MAP = {
+  booked: 'checked-in',
+  'checked-in': 'in-consultation',
+  'in-consultation': 'completed',
+};
+
+/**
+ * Computes consultation fee using the MediSlot rule:
+ * 80% of consultationFee (rounded to nearest rupee) for video visits,
+ * otherwise full consultationFee.
+ */
+function calculateConsultationFee(consultationFee, visitType) {
+  if (visitType === 'video') {
+    return Math.round(consultationFee * 0.8);
+  }
+  return consultationFee;
+}
+
+/**
+ * Parses a date string/Date and normalizes it to UTC midnight (00:00:00.000Z).
+ * Returns null if the date is invalid or rolled over (e.g., 2026-02-31).
+ */
+function normalizeToUtcMidnight(input) {
+  if (!input) return null;
+
+  if (typeof input === 'string') {
+    const trimmed = input.trim();
+    const isoDateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+    if (isoDateOnlyMatch) {
+      const year = Number(isoDateOnlyMatch[1]);
+      const month = Number(isoDateOnlyMatch[2]);
+      const day = Number(isoDateOnlyMatch[3]);
+      const utcDate = new Date(Date.UTC(year, month - 1, day));
+      if (
+        utcDate.getUTCFullYear() !== year ||
+        utcDate.getUTCMonth() !== month - 1 ||
+        utcDate.getUTCDate() !== day
+      ) {
+        return null;
+      }
+      return utcDate;
+    }
+  }
+
+  const parsed = new Date(input);
+  if (Number.isNaN(parsed.getTime())) {
+    return null;
+  }
+
+  return new Date(
+    Date.UTC(parsed.getUTCFullYear(), parsed.getUTCMonth(), parsed.getUTCDate())
+  );
+}
+
+/**
+ * Returns today's date at midnight UTC for past-date comparisons.
+ */
+function getTodayUtcMidnight() {
+  const now = new Date();
+  return new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+  );
+}
+
+module.exports = {
+  ALLOWED_TIME_SLOTS,
+  ALLOWED_VISIT_TYPES,
+  ALLOWED_STATUSES,
+  ACTIVE_STATUSES,
+  NEXT_STATUS_MAP,
+  calculateConsultationFee,
+  normalizeToUtcMidnight,
+  getTodayUtcMidnight,
+};
