@@ -2,83 +2,142 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../services/api';
+import {
+  STATUS_COLOUR_MAP,
+  STATUS_LABELS,
+  VISIT_TYPE_LABELS,
+  formatCurrencyINR,
+  formatDateDDMMYYYY,
+  getLocalTodayString,
+} from '../constants';
+
+const NEXT_STAGE_LABEL = {
+  booked: 'Check In',
+  'checked-in': 'Start Consultation',
+  'in-consultation': 'Mark Completed',
+};
+
+function shiftDateString(dateStr, deltaDays) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  const year = dt.getUTCFullYear();
+  const month = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(dt.getUTCDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
 
 export default function DoctorPanel() {
   const { token, logout } = useAuth();
   const navigate = useNavigate();
 
-  const [doctors, setDoctors] = useState([]);
-  const [loadingDoctors, setLoadingDoctors] = useState(true);
-  const [appointmentId, setAppointmentId] = useState('');
-  const [statusMessage, setStatusMessage] = useState('');
+  const [selectedDate, setSelectedDate] = useState(getLocalTodayString);
+  const [doctorProfile, setDoctorProfile] = useState(null);
+  const [appointments, setAppointments] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [toastMessage, setToastMessage] = useState('');
+  const [updatingId, setUpdatingId] = useState('');
+  const [togglingAvailability, setTogglingAvailability] = useState(false);
+
+  useEffect(() => {
+    if (!toastMessage) return undefined;
+    const timer = setTimeout(() => setToastMessage(''), 3500);
+    return () => clearTimeout(timer);
+  }, [toastMessage]);
 
   useEffect(() => {
     let active = true;
-    async function loadDoctors() {
-      setLoadingDoctors(true);
+    async function loadSchedule() {
+      setLoading(true);
+      setError('');
       try {
-        const data = await apiRequest('/doctors');
-        if (active) setDoctors(data.doctors || []);
+        const data = await apiRequest(
+          `/appointments/doctor?date=${encodeURIComponent(selectedDate)}`,
+          { token }
+        );
+        if (active) {
+          setDoctorProfile(data.doctor || null);
+          setAppointments(data.appointments || []);
+        }
       } catch (err) {
-        if (active) setError(err.message || 'Failed to load doctors');
+        if (!active) return;
+        if (err.status === 401) {
+          logout('expired');
+          navigate('/', { replace: true });
+          return;
+        }
+        setError(err.message || 'Unable to load doctor schedule.');
       } finally {
-        if (active) setLoadingDoctors(false);
+        if (active) setLoading(false);
       }
     }
-    loadDoctors();
+    loadSchedule();
     return () => {
       active = false;
     };
-  }, []);
+  }, [selectedDate, token, logout, navigate]);
 
-  async function handleToggleAvailability(docId) {
+  async function handleToggleAvailability() {
+    if (!doctorProfile) return;
     setError('');
-    setStatusMessage('');
+    setTogglingAvailability(true);
     try {
-      const data = await apiRequest(`/doctors/${docId}`, {
+      const data = await apiRequest(`/doctors/${doctorProfile._id}`, {
         method: 'PATCH',
         token,
         body: JSON.stringify({}),
       });
-      setDoctors((prev) =>
-        prev.map((d) => (d._id === docId ? data.doctor : d))
-      );
-      setStatusMessage(
-        `${data.doctor.name} availability set to ${data.doctor.isAvailable ? 'Available' : 'Unavailable'}`
+      setDoctorProfile(data.doctor);
+      setToastMessage(
+        `You are now marked as ${data.doctor.isAvailable ? 'Available' : 'Unavailable'}.`
       );
     } catch (err) {
       if (err.status === 401) {
-        logout();
+        logout('expired');
         navigate('/', { replace: true });
         return;
       }
-      setError(err.message || 'Failed to update availability');
+      setError(err.message || 'Failed to update availability.');
+    } finally {
+      setTogglingAvailability(false);
     }
   }
 
-  async function handleAdvanceStatus(e) {
-    e.preventDefault();
+  async function handleAdvanceStatus(apptId) {
     setError('');
-    setStatusMessage('');
+    setUpdatingId(apptId);
     try {
-      const data = await apiRequest(`/appointments/${appointmentId.trim()}/status`, {
+      const data = await apiRequest(`/appointments/${apptId}/status`, {
         method: 'PATCH',
         token,
         body: JSON.stringify({}),
       });
-      setStatusMessage(
-        `Appointment ${data.appointment.appointmentNo} moved to '${data.appointment.status}'`
+
+      setAppointments((prev) =>
+        prev.map((item) => (item._id === apptId ? data.appointment : item))
+      );
+      setToastMessage(
+        `Appointment ${data.appointment.appointmentNo} moved to ${
+          STATUS_LABELS[data.appointment.status] || data.appointment.status
+        }.`
       );
     } catch (err) {
       if (err.status === 401) {
-        logout();
+        logout('expired');
         navigate('/', { replace: true });
         return;
       }
-      setError(err.message || 'Failed to update appointment status');
+      setError(err.message || 'Unable to update appointment status.');
+    } finally {
+      setUpdatingId('');
     }
   }
+
+  const bookedCount = appointments.filter((a) => a.status === 'booked').length;
+  const checkedInCount = appointments.filter((a) => a.status === 'checked-in').length;
+  const inConsultCount = appointments.filter((a) => a.status === 'in-consultation').length;
+  const completedCount = appointments.filter((a) => a.status === 'completed').length;
+  const cancelledCount = appointments.filter((a) => a.status === 'cancelled').length;
 
   return (
     <section>
@@ -86,83 +145,202 @@ export default function DoctorPanel() {
         <div>
           <h1>Doctor Panel</h1>
           <p className="page-subtitle">
-            Lazy-loaded clinical tools for patient visit progression and doctor availability.
+            Manage daily clinic schedule, availability, and patient visit progression.
           </p>
+        </div>
+
+        <div className="day-nav" role="group" aria-label="Schedule date navigation">
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={() => setSelectedDate((d) => shiftDateString(d, -1))}
+          >
+            ◀ Prev
+          </button>
+          <div className="form-group" style={{ margin: 0 }}>
+            <label htmlFor="scheduleDate" className="sr-only">
+              Schedule Date
+            </label>
+            <input
+              id="scheduleDate"
+              type="date"
+              className="form-control"
+              value={selectedDate}
+              onChange={(e) => {
+                if (e.target.value) setSelectedDate(e.target.value);
+              }}
+            />
+          </div>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={() => setSelectedDate((d) => shiftDateString(d, 1))}
+          >
+            Next ▶
+          </button>
         </div>
       </div>
 
-      {error && <div className="alert alert-error">{error}</div>}
-      {statusMessage && <div className="alert alert-success">{statusMessage}</div>}
+      {toastMessage && (
+        <div className="toast-banner" role="status" aria-live="polite">
+          {toastMessage}
+        </div>
+      )}
 
-      <div className="form-grid" style={{ gap: '1.5rem' }}>
-        <div className="panel">
-          <h2>Appointment Status Progression</h2>
-          <p className="page-subtitle" style={{ marginBottom: '1rem' }}>
-            Placeholder &amp; quick transition console: advances visits sequentially (booked → checked-in → in-consultation → completed).
-          </p>
+      {error && (
+        <div className="alert alert-error" role="alert">
+          {error}
+        </div>
+      )}
 
-          <form onSubmit={handleAdvanceStatus} className="filters-bar" style={{ marginBottom: 0 }}>
-            <div className="form-group" style={{ flex: 1 }}>
-              <label htmlFor="appointmentId">Appointment MongoDB ID</label>
-              <input
-                id="appointmentId"
-                type="text"
-                className="form-control"
-                placeholder="Paste appointment _id to advance to next stage"
-                value={appointmentId}
-                onChange={(e) => setAppointmentId(e.target.value)}
-                required
-              />
-            </div>
-            <button type="submit" className="btn btn-primary">
-              Advance Next Status
+      {doctorProfile && (
+        <div className="panel doctor-hero" style={{ marginBottom: '1.25rem' }}>
+          <div>
+            <span className="detail-label">Clinic Profile</span>
+            <h2 style={{ marginTop: '0.15rem' }}>{doctorProfile.name}</h2>
+            <p className="page-subtitle">
+              {doctorProfile.specialization} · Consultation Fee:{' '}
+              <strong>{formatCurrencyINR(doctorProfile.consultationFee)}</strong>
+            </p>
+          </div>
+          <div className="doctor-availability-box">
+            <span
+              className="status-pill"
+              style={{
+                backgroundColor: doctorProfile.isAvailable ? '#dcfce7' : '#f1f5f9',
+                color: doctorProfile.isAvailable ? '#15803d' : '#475569',
+                borderColor: doctorProfile.isAvailable ? '#86efac' : '#cbd5e1',
+              }}
+            >
+              {doctorProfile.isAvailable ? '✓ Available' : '✕ Unavailable'}
+            </span>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              disabled={togglingAvailability}
+              onClick={handleToggleAvailability}
+            >
+              {togglingAvailability
+                ? 'Updating…'
+                : doctorProfile.isAvailable
+                ? 'Set Unavailable'
+                : 'Set Available'}
             </button>
-          </form>
+          </div>
+        </div>
+      )}
+
+      <div className="stats-grid">
+        <div className="stat-card">
+          <span className="stat-label">Booked</span>
+          <strong className="stat-value">{bookedCount}</strong>
+        </div>
+        <div className="stat-card">
+          <span className="stat-label">Checked In</span>
+          <strong className="stat-value">{checkedInCount}</strong>
+        </div>
+        <div className="stat-card">
+          <span className="stat-label">In Consultation</span>
+          <strong className="stat-value">{inConsultCount}</strong>
+        </div>
+        <div className="stat-card">
+          <span className="stat-label">Completed</span>
+          <strong className="stat-value">{completedCount}</strong>
+        </div>
+        <div className="stat-card">
+          <span className="stat-label">Cancelled</span>
+          <strong className="stat-value">{cancelledCount}</strong>
+        </div>
+      </div>
+
+      <div className="panel">
+        <div className="card-header" style={{ marginBottom: '1rem' }}>
+          <div>
+            <h2>Appointment Status Updates ({formatDateDDMMYYYY(selectedDate)})</h2>
+            <p className="page-subtitle">
+              Advance each patient sequentially: Booked → Checked In → In Consultation → Completed.
+            </p>
+          </div>
         </div>
 
-        <div className="panel">
-          <h2>Doctor Availability &amp; Cache Control</h2>
-          <p className="page-subtitle">
-            Toggling availability invalidates the cached GET /api/v1/doctors response.
-          </p>
-
-          {loadingDoctors ? (
-            <div className="loading-state" style={{ marginTop: '1rem' }}>
-              Loading doctor roster...
-            </div>
-          ) : (
+        {loading ? (
+          <div className="loading-state" role="status">
+            <span className="spinner" aria-hidden="true" /> Loading schedule…
+          </div>
+        ) : appointments.length === 0 ? (
+          <div className="empty-state">
+            <p>No appointments scheduled for {formatDateDDMMYYYY(selectedDate)}.</p>
+          </div>
+        ) : (
+          <div className="table-scroll">
             <table className="doctor-table">
               <thead>
                 <tr>
-                  <th>Doctor</th>
-                  <th>Specialization</th>
+                  <th>Appt No</th>
+                  <th>Patient</th>
+                  <th>Time</th>
+                  <th>Visit</th>
                   <th>Fee</th>
                   <th>Status</th>
                   <th>Action</th>
                 </tr>
               </thead>
               <tbody>
-                {doctors.map((doc) => (
-                  <tr key={doc._id}>
-                    <td>{doc.name}</td>
-                    <td>{doc.specialization}</td>
-                    <td>₹{doc.consultationFee}</td>
-                    <td>{doc.isAvailable ? 'Available' : 'Unavailable'}</td>
-                    <td>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        onClick={() => handleToggleAvailability(doc._id)}
-                      >
-                        Toggle
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {appointments.map((appt) => {
+                  const badge = STATUS_COLOUR_MAP[appt.status] || STATUS_COLOUR_MAP.cancelled;
+                  const nextLabel = NEXT_STAGE_LABEL[appt.status];
+                  const isBusy = updatingId === appt._id;
+
+                  return (
+                    <tr key={appt._id}>
+                      <td className="appt-no">{appt.appointmentNo}</td>
+                      <td>
+                        <div>
+                          <strong>{appt.patientId?.name || 'Patient'}</strong>
+                        </div>
+                        <div className="detail-label">{appt.patientId?.phone || ''}</div>
+                      </td>
+                      <td>{appt.timeSlot}</td>
+                      <td>
+                        {appt.visitType === 'video' ? (
+                          <span className="tag-video">VIDEO</span>
+                        ) : (
+                          VISIT_TYPE_LABELS[appt.visitType] || appt.visitType
+                        )}
+                      </td>
+                      <td>{formatCurrencyINR(appt.fee)}</td>
+                      <td>
+                        <span
+                          className="status-pill"
+                          style={{
+                            backgroundColor: badge.bg,
+                            color: badge.text,
+                            borderColor: badge.border,
+                          }}
+                        >
+                          <span aria-hidden="true">{badge.symbol}</span>{' '}
+                          {STATUS_LABELS[appt.status] || appt.status}
+                        </span>
+                      </td>
+                      <td>
+                        {nextLabel ? (
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            disabled={isBusy}
+                            onClick={() => handleAdvanceStatus(appt._id)}
+                          >
+                            {isBusy ? 'Updating…' : nextLabel}
+                          </button>
+                        ) : null}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </section>
   );

@@ -1,10 +1,12 @@
 import { lazy, Suspense } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route } from 'react-router-dom';
 import NavBar from './components/NavBar';
 import ProtectedRoute from './components/ProtectedRoute';
 import LoginPage from './pages/LoginPage';
 import BookAppointmentPage from './pages/BookAppointmentPage';
 import MyAppointmentsPage from './pages/MyAppointmentsPage';
+import ReceiptPage from './pages/ReceiptPage';
+import NotFoundPage from './pages/NotFoundPage';
 
 const DoctorPanel = lazy(() => import('./pages/DoctorPanel'));
 
@@ -18,7 +20,7 @@ export default function App() {
           <Route
             path="/book"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute requiredRole="patient">
                 <BookAppointmentPage />
               </ProtectedRoute>
             }
@@ -26,8 +28,16 @@ export default function App() {
           <Route
             path="/my-appointments"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute requiredRole="patient">
                 <MyAppointmentsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/appointments/:id/receipt"
+            element={
+              <ProtectedRoute requiredRole="patient">
+                <ReceiptPage />
               </ProtectedRoute>
             }
           />
@@ -37,7 +47,9 @@ export default function App() {
               <ProtectedRoute requiredRole="doctor">
                 <Suspense
                   fallback={
-                    <div className="loading-state">Loading doctor tools…</div>
+                    <div className="loading-state" role="status">
+                      <span className="spinner" aria-hidden="true" /> Loading doctor tools…
+                    </div>
                   }
                 >
                   <DoctorPanel />
@@ -45,7 +57,7 @@ export default function App() {
               </ProtectedRoute>
             }
           />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </main>
     </>

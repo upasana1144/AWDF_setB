@@ -37,6 +37,13 @@ async function toggleDoctorAvailability(req, res, next) {
       });
     }
 
+    if (!doctor.userId || doctor.userId.toString() !== req.user.id) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden: you can only update your own availability',
+      });
+    }
+
     if (req.body && typeof req.body.isAvailable === 'boolean') {
       doctor.isAvailable = req.body.isAvailable;
     } else {

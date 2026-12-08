@@ -3,7 +3,7 @@ const {
   ALLOWED_TIME_SLOTS,
   ALLOWED_VISIT_TYPES,
   normalizeToUtcMidnight,
-  getTodayUtcMidnight,
+  getClinicNow,
 } = require('../config/constants');
 
 function validateAppointment(req, res, next) {
@@ -24,7 +24,9 @@ function validateAppointment(req, res, next) {
     });
   }
 
-  if (normalizedDate < getTodayUtcMidnight()) {
+  const { todayUtcMidnight, timeStr } = getClinicNow();
+
+  if (normalizedDate < todayUtcMidnight) {
     return res.status(400).json({
       success: false,
       message: 'Appointment date cannot be in the past',
@@ -35,6 +37,16 @@ function validateAppointment(req, res, next) {
     return res.status(400).json({
       success: false,
       message: `timeSlot must be one of: ${ALLOWED_TIME_SLOTS.join(', ')}`,
+    });
+  }
+
+  if (
+    normalizedDate.getTime() === todayUtcMidnight.getTime() &&
+    timeSlot <= timeStr
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: 'Selected time slot has already passed for today',
     });
   }
 

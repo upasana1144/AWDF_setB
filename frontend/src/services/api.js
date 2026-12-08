@@ -4,14 +4,19 @@ const API_BASE_URL =
 export async function apiRequest(endpoint, options = {}) {
   const { token, headers = {}, ...rest } = options;
 
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-    ...rest,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...headers,
-    },
-  });
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}${endpoint}`, {
+      ...rest,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...headers,
+      },
+    });
+  } catch {
+    throw new Error('Cannot reach the server. Check your connection.');
+  }
 
   const data = await response.json().catch(() => ({}));
 

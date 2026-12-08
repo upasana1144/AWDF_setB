@@ -1,20 +1,11 @@
-const STATUS_COLOUR_MAP = {
-  booked: { bg: '#dbeafe', text: '#1d4ed8', border: '#93c5fd' },
-  'checked-in': { bg: '#ccfbf1', text: '#0f766e', border: '#5eead4' },
-  'in-consultation': { bg: '#ffedd5', text: '#c2410c', border: '#fdba74' },
-  completed: { bg: '#dcfce7', text: '#15803d', border: '#86efac' },
-  cancelled: { bg: '#f1f5f9', text: '#475569', border: '#cbd5e1' },
-};
-
-function formatDateDDMMYYYY(rawDate) {
-  if (!rawDate) return 'N/A';
-  const parsed = new Date(rawDate);
-  if (Number.isNaN(parsed.getTime())) return String(rawDate);
-  const day = String(parsed.getUTCDate()).padStart(2, '0');
-  const month = String(parsed.getUTCMonth() + 1).padStart(2, '0');
-  const year = parsed.getUTCFullYear();
-  return `${day}/${month}/${year}`;
-}
+import { useState } from 'react';
+import {
+  STATUS_COLOUR_MAP,
+  STATUS_LABELS,
+  VISIT_TYPE_LABELS,
+  formatCurrencyINR,
+  formatDateDDMMYYYY,
+} from '../constants';
 
 export default function AppointmentCard({
   appointmentNo,
@@ -25,8 +16,27 @@ export default function AppointmentCard({
   status,
   fee,
   onCancel,
+  onReschedule,
+  onBookAgain,
+  onViewReceipt,
+  cancellationReason,
+  isCancelling = false,
 }) {
+  const [confirming, setConfirming] = useState(false);
+  const [reason, setReason] = useState('');
+
   const badgeStyle = STATUS_COLOUR_MAP[status] || STATUS_COLOUR_MAP.cancelled;
+  const statusLabel = STATUS_LABELS[status] || status;
+  const visitLabel = VISIT_TYPE_LABELS[visitType] || visitType;
+
+  function handleConfirmCancel() {
+    setConfirming(false);
+    const trimmed = reason.trim();
+    setReason('');
+    if (onCancel) {
+      onCancel(appointmentNo, trimmed);
+    }
+  }
 
   return (
     <article className="appointment-card">
@@ -36,9 +46,7 @@ export default function AppointmentCard({
           <h3 className="doctor-title">{doctorName}</h3>
         </div>
         <div className="badge-group">
-          {visitType === 'video' && (
-            <span className="tag-video">VIDEO</span>
-          )}
+          {visitType === 'video' && <span className="tag-video">VIDEO</span>}
           <span
             className="status-pill"
             style={{
@@ -47,7 +55,7 @@ export default function AppointmentCard({
               borderColor: badgeStyle.border,
             }}
           >
-            {status}
+            <span aria-hidden="true">{badgeStyle.symbol}</span> {statusLabel}
           </span>
         </div>
       </div>
@@ -63,25 +71,102 @@ export default function AppointmentCard({
         </div>
         <div className="detail-item">
           <span className="detail-label">Visit Type</span>
-          <span className="detail-value">{visitType}</span>
+          <span className="detail-value">{visitLabel}</span>
         </div>
         <div className="detail-item">
           <span className="detail-label">Fee</span>
-          <span className="detail-value">₹{fee}</span>
+          <span className="detail-value">{formatCurrencyINR(fee)}</span>
         </div>
       </div>
 
-      {status === 'booked' && (
-        <div className="card-actions">
-          <button
-            type="button"
-            className="btn btn-danger btn-sm"
-            onClick={() => onCancel && onCancel(appointmentNo)}
-          >
-            Cancel
-          </button>
-        </div>
+      {status === 'cancelled' && cancellationReason && (
+        <p className="detail-label" style={{ marginTop: '0.25rem' }}>
+          Reason: {cancellationReason}
+        </p>
       )}
+
+      <div className="card-actions">
+        {status === 'booked' && confirming && !isCancelling ? (
+          <div className="inline-confirm-box" role="group" aria-label="Confirm cancellation">
+            <div className="form-group" style={{ width: '100%' }}>
+              <label htmlFor={`reason-${appointmentNo}`}>
+                Cancellation reason (optional)
+              </label>
+              <input
+                id={`reason-${appointmentNo}`}
+                type="text"
+                className="form-control"
+                placeholder="e.g. Schedule conflict"
+                maxLength={300}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+              />
+            </div>
+            <div className="inline-confirm">
+              <span className="confirm-text">Are you sure?</span>
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                onClick={handleConfirmCancel}
+                disabled={isCancelling}
+              >
+                Yes, Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => {
+                  setConfirming(false);
+                  setReason('');
+                }}
+              >
+                Keep
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="action-btn-group">
+            {onViewReceipt && (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => onViewReceipt(appointmentNo)}
+              >
+                Receipt
+              </button>
+            )}
+            {status === 'completed' && onBookAgain && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => onBookAgain(appointmentNo)}
+              >
+                Book again
+              </button>
+            )}
+            {status === 'booked' && onReschedule && (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                disabled={isCancelling}
+                onClick={() => onReschedule(appointmentNo)}
+              >
+                Reschedule
+              </button>
+            )}
+            {status === 'booked' && (
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                disabled={isCancelling}
+                onClick={() => setConfirming(true)}
+              >
+                {isCancelling ? 'Cancelling…' : 'Cancel'}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
     </article>
   );
 }

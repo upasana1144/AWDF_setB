@@ -81,13 +81,39 @@ function normalizeToUtcMidnight(input) {
 }
 
 /**
- * Returns today's date at midnight UTC for past-date comparisons.
+ * Returns the clinic's local current date (YYYY-MM-DD), UTC midnight Date for
+ * that local day, and current local HH:MM string.
  */
-function getTodayUtcMidnight() {
+function getClinicNow(timeZone = process.env.CLINIC_TZ || 'Asia/Kolkata') {
   const now = new Date();
-  return new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
-  );
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(now);
+
+  const map = {};
+  for (const part of parts) {
+    map[part.type] = part.value;
+  }
+
+  const hour = map.hour === '24' ? '00' : map.hour;
+  const dateStr = `${map.year}-${map.month}-${map.day}`;
+  const timeStr = `${hour}:${map.minute}`;
+
+  return {
+    dateStr,
+    timeStr,
+    todayUtcMidnight: normalizeToUtcMidnight(dateStr),
+  };
+}
+
+function getTodayUtcMidnight() {
+  return getClinicNow().todayUtcMidnight;
 }
 
 module.exports = {
@@ -98,5 +124,6 @@ module.exports = {
   NEXT_STATUS_MAP,
   calculateConsultationFee,
   normalizeToUtcMidnight,
+  getClinicNow,
   getTodayUtcMidnight,
 };

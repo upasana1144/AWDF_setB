@@ -57,6 +57,12 @@ const appointmentSchema = new mongoose.Schema(
       },
       default: 'booked',
     },
+    cancellationReason: {
+      type: String,
+      trim: true,
+      maxlength: [300, 'Cancellation reason cannot exceed 300 characters'],
+      default: '',
+    },
   },
   {
     timestamps: true,
